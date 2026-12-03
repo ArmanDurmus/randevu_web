@@ -12,3 +12,4 @@ class ChangePasswordRequest(BaseModel):
     staff_id: int
     old_password: str
     new_password: str
+

@@ -4,7 +4,7 @@ from backend.models.db_booking import Booking
 from backend.models.db_staff import Staff
 from backend.schemas.booking_schema import BookingRequest, BookingView
 from backend.database import DBSession
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from backend.services import sms_service as sms_sender
 
 logger = logging.getLogger(__name__)
@@ -150,3 +150,22 @@ async def update_booking(booking_id: int, data: BookingRequest, session: DBSessi
     await _notify(existing_booking.phone_number, "Randevunuzdaki degisiklikler basariyla kaydedildi")
 
     return _to_view(existing_booking, staff)
+
+
+async def cancel_booking(booking_id: int, session: DBSession) -> None:
+
+    booking = await session.scalars(
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update()
+    )
+    if not booking:
+        raise BookingNotFoundError(f"Booking with ID {booking_id} not found.")
+
+    await session.execute(
+        delete(Booking)
+        .where(Booking.id == booking_id)
+    )
+    await session.commit()
+
+    await _notify(booking.phone_number, "Randevunuz iptal edilmistir")
