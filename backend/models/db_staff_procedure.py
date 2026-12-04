@@ -1,18 +1,19 @@
-from datetime import datetime
-from sqlalchemy import ForeignKey, func
-from sqlalchemy.orm import Mapped, mapped_as_dataclass, mapped_column, relationship
+from sqlalchemy import ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column
+
 from backend.models.base import table_registry
-from backend.models.db_staff import Staff
+
 
 @table_registry.mapped_as_dataclass
 class StaffProcedure():
-    __tablename__ = "staff-procedures"
+    # Must match the `secondary="staff_procedures"` used by Staff.procedures / Procedure.staff.
+    __tablename__ = "staff_procedures"
 
     staff_id: Mapped[int] = mapped_column(
-        ForeignKey("staff.id"),
+        ForeignKey("staff.id", ondelete="CASCADE"),
         primary_key=True
     )
     procedure_id: Mapped[int] = mapped_column(
-        ForeignKey("procedures.id"),
+        ForeignKey("procedures.id", ondelete="CASCADE"),
         primary_key=True
     )

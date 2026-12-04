@@ -13,7 +13,9 @@ async def init_db():
         )
 
 async def get_session():
-    async with AsyncSession(engine) as session:
+    # expire_on_commit=False: otherwise every object is expired on commit and reading
+    # an attribute afterwards triggers a lazy load, which fails under asyncio (MissingGreenlet).
+    async with AsyncSession(engine, expire_on_commit=False) as session:
         yield session
 
 DBSession = Annotated[AsyncSession, Depends(get_session)] 

@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
 
+    # Public URL of the frontend, used to build the cancel link sent by SMS,
+    # e.g. https://randevu.example.com  (no trailing slash)
+    frontend_base_url: str
+
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8",

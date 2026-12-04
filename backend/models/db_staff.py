@@ -1,9 +1,13 @@
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.models.base import table_registry
+
+if TYPE_CHECKING:
+    from backend.models.db_procedure import Procedure
 
 
 class Role(str, Enum):
@@ -22,3 +26,5 @@ class Staff():
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False, repr=False)
     title: Mapped[str] = mapped_column(nullable=False)
     role: Mapped[Role] = mapped_column(default=Role.STAFF, nullable=False)
+    procedures: Mapped[list["Procedure"]] = relationship(
+        secondary="staff_procedures", back_populates="staff", default_factory=list, repr=False)
