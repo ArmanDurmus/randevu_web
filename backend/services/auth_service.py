@@ -7,6 +7,7 @@ from backend.models.db_staff import Staff
 from backend.services import staff_service
 from backend.services.security_service import hash_password, verify_password
 from backend.settings import settings
+from backend import messages as msg
 
 # Compared against when the username doesn't exist, so a login attempt takes
 # the same time whether or not the username is real (prevents username probing).
@@ -25,9 +26,9 @@ async def authenticate(username: str, password: str, session: DBSession) -> Staf
     staff = await staff_service.get_by_username(username, session)
     if staff is None:
         verify_password(password, _DUMMY_HASH)
-        raise InvalidCredentialsError("Kullanici adi veya parola hatali")
-    if not verify_password(password, staff.hashed_password):
-        raise InvalidCredentialsError("Kullanici adi veya parola hatali")
+        raise InvalidCredentialsError(msg.INVALID_CREDENTIALS)
+    if not verify_password(password, staff.hashed_password) or not staff.is_active:
+        raise InvalidCredentialsError(msg.INVALID_CREDENTIALS)
     return staff
 
 
@@ -54,4 +55,4 @@ def decode_access_token(token: str) -> int:
         )
         return int(payload["sub"])
     except (jwt.PyJWTError, ValueError) as e:
-        raise InvalidTokenError("Invalid or expired token") from e
+        raise InvalidTokenError(msg.INVALID_TOKEN) from e

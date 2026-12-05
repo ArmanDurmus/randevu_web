@@ -1,36 +1,35 @@
-from datetime import datetime
+from datetime import date
 from http import HTTPStatus
 
 from fastapi import APIRouter, HTTPException
 
 from backend.database import DBSession
-from backend.models.db_booking import BookingStatus
-from backend.models.db_staff import Role
-from backend.routers.dependencies import CurrentAdmin, CurrentStaff
+from backend.routers.dependencies import CurrentAdmin
 from backend.schemas.booking_schema import (
+    AdminBookingView,
+    AvailabilityView,
     BookingRequest,
-    BookingView,
     ClientBookingUpdate,
     PublicBookingView,
+    RejectRequest,
 )
 from backend.services import booking_service
 from backend.services.booking_service import (
     BookingConflictError,
-    BookingNotActiveError,
     BookingNotFoundError,
     BookingWindowError,
-    NotAllowedError,
+    InvalidBookingStateError,
     ProcedureNotFoundError,
     StaffNotFoundError,
 )
 
 router = APIRouter(prefix="/booking", tags=["Booking"])
 
-# NOTE: fixed paths (/manage/..., /mine) are declared before /{booking_id} routes.
+# NOTE: fixed paths (/availability, /manage/..., /requests) are declared before /{booking_id} routes.
 
 _SERVICE_ERRORS = (
-    BookingNotFoundError, StaffNotFoundError, ProcedureNotFoundError, NotAllowedError,
-    BookingWindowError, BookingConflictError, BookingNotActiveError,
+    BookingNotFoundError, StaffNotFoundError, ProcedureNotFoundError,
+    BookingWindowError, BookingConflictError, InvalidBookingStateError,
 )
 
 
@@ -39,19 +38,28 @@ def _to_http(e: Exception) -> HTTPException:
     match e:
         case BookingNotFoundError() | StaffNotFoundError() | ProcedureNotFoundError():
             status = HTTPStatus.NOT_FOUND
-        case NotAllowedError():
-            status = HTTPStatus.FORBIDDEN
         case BookingWindowError():
             status = HTTPStatus.UNPROCESSABLE_ENTITY
-        case _:  # BookingConflictError, BookingNotActiveError
+        case _:  # BookingConflictError, InvalidBookingStateError
             status = HTTPStatus.CONFLICT
     return HTTPException(status_code=status, detail=str(e))
 
 
 # ---------- Public: clients ----------
 
-@router.post("/", status_code=HTTPStatus.CREATED, response_model=BookingView)
-async def create_booking(data: BookingRequest, session: DBSession) -> BookingView:
+@router.get("/availability", response_model=AvailabilityView)
+async def get_availability(staff_id: int, date: date, session: DBSession):
+    """Free start times for a staff member on a given day (YYYY-MM-DD)."""
+    try:
+        slots = await booking_service.get_available_slots(staff_id, date, session)
+    except _SERVICE_ERRORS as e:
+        raise _to_http(e)
+    return AvailabilityView(date=date, slots=[f"{s:%H:%M}" for s in slots])
+
+
+@router.post("/", status_code=HTTPStatus.CREATED, response_model=PublicBookingView)
+async def request_booking(data: BookingRequest, session: DBSession):
+    """Creates a PENDING booking request for an admin to accept or reject."""
     try:
         return await booking_service.create_booking(data, session)
     except _SERVICE_ERRORS as e:
@@ -72,7 +80,8 @@ async def get_booking_by_token(token: str, session: DBSession):
 
 
 @router.put("/manage/{token}", response_model=PublicBookingView)
-async def update_booking_by_token(token: str, data: ClientBookingUpdate, session: DBSession):
+async def reschedule_booking_by_token(token: str, data: ClientBookingUpdate, session: DBSession):
+    """Reschedule. The booking goes back to PENDING until an admin accepts the new time."""
     try:
         return await booking_service.update_by_token(token, data, session)
     except _SERVICE_ERRORS as e:
@@ -87,67 +96,53 @@ async def cancel_booking_by_token(token: str, session: DBSession):
         raise _to_http(e)
 
 
-# ---------- Staff: own bookings ----------
+# ---------- Admin ----------
 
-@router.get("/mine", response_model=list[BookingView])
-async def list_my_bookings(
-    current: CurrentStaff,
-    session: DBSession,
-    date_from: datetime | None = None,
-    date_to: datetime | None = None,
-    status: BookingStatus | None = None,
+@router.get("/requests", response_model=list[AdminBookingView])
+async def list_booking_requests(_: CurrentAdmin, session: DBSession):
+    """Pending requests waiting for a decision, soonest first."""
+    return await booking_service.list_pending(session)
+
+
+@router.get("/{booking_id}", response_model=AdminBookingView)
+async def get_booking(booking_id: int, _: CurrentAdmin, session: DBSession):
+    """Booking details incl. the client's phone number. Linked from the calendar event."""
+    try:
+        return await booking_service.get_for_admin(booking_id, session)
+    except _SERVICE_ERRORS as e:
+        raise _to_http(e)
+
+
+@router.post("/{booking_id}/accept", response_model=AdminBookingView)
+async def accept_booking(booking_id: int, _: CurrentAdmin, session: DBSession):
+    try:
+        return await booking_service.accept(booking_id, session)
+    except _SERVICE_ERRORS as e:
+        raise _to_http(e)
+
+
+@router.post("/{booking_id}/reject", response_model=AdminBookingView)
+async def reject_booking(
+    booking_id: int, _: CurrentAdmin, session: DBSession, data: RejectRequest | None = None
 ):
-    return await booking_service.list_bookings(
-        session, staff_id=current.id, date_from=date_from, date_to=date_to, status=status
-    )
+    try:
+        return await booking_service.reject(booking_id, data.reason if data else None, session)
+    except _SERVICE_ERRORS as e:
+        raise _to_http(e)
 
 
-# ---------- Admin: all bookings ----------
-
-@router.get("/", response_model=list[BookingView])
-async def list_all_bookings(
-    _: CurrentAdmin,
-    session: DBSession,
-    staff_id: int | None = None,
-    date_from: datetime | None = None,
-    date_to: datetime | None = None,
-    status: BookingStatus | None = None,
-):
-    return await booking_service.list_bookings(
-        session, staff_id=staff_id, date_from=date_from, date_to=date_to, status=status
-    )
+@router.post("/{booking_id}/calendar-sync", response_model=AdminBookingView)
+async def retry_calendar_sync(booking_id: int, _: CurrentAdmin, session: DBSession):
+    """Retry creating the Google Calendar event if it failed when the booking was accepted."""
+    try:
+        return await booking_service.retry_calendar_sync(booking_id, session)
+    except _SERVICE_ERRORS as e:
+        raise _to_http(e)
 
 
 @router.delete("/{booking_id}", status_code=HTTPStatus.NO_CONTENT)
 async def delete_booking(booking_id: int, _: CurrentAdmin, session: DBSession) -> None:
     try:
         await booking_service.delete_booking(booking_id, session)
-    except _SERVICE_ERRORS as e:
-        raise _to_http(e)
-
-
-# ---------- Assigned staff or admin ----------
-# Ownership is checked in the service against the booking's *current* staff_id
-# (loaded from the DB), not the staff_id in the request body. Otherwise any staff
-# member could take over a booking by sending their own id.
-
-@router.put("/{booking_id}", response_model=BookingView)
-async def update_booking(
-    booking_id: int, data: BookingRequest, current: CurrentStaff, session: DBSession
-) -> BookingView:
-    try:
-        return await booking_service.update_booking(
-            booking_id, data, current, current.role == Role.ADMIN, session
-        )
-    except _SERVICE_ERRORS as e:
-        raise _to_http(e)
-
-
-@router.post("/{booking_id}/cancel", response_model=BookingView)
-async def cancel_booking(booking_id: int, current: CurrentStaff, session: DBSession):
-    try:
-        return await booking_service.cancel_booking(
-            booking_id, current, current.role == Role.ADMIN, session
-        )
     except _SERVICE_ERRORS as e:
         raise _to_http(e)

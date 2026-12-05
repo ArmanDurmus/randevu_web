@@ -15,8 +15,14 @@ class StaffView(BaseModel):
 
 class StaffProfile(StaffView):
     """Full profile, only shown to the staff member themselves or an admin."""
+    id: int
+    first_name: str
+    last_name: str
+    title: str
     username: str
     role: Role
+    google_calendar_id: str | None
+    is_active: bool
 
 
 class StaffCreate(BaseModel):
@@ -26,6 +32,12 @@ class StaffCreate(BaseModel):
     last_name: str
     title: str
     role: Role = Role.STAFF
+    google_calendar_id: str | None = None
+
+
+class CalendarUpdate(BaseModel):
+    """Admin only. None stops syncing this staff member's bookings."""
+    google_calendar_id: str | None
 
 
 class StaffUpdate(BaseModel):
@@ -37,6 +49,15 @@ class StaffUpdate(BaseModel):
 
 class RoleUpdate(BaseModel):
     role: Role
+
+
+class ActiveUpdate(BaseModel):
+    is_active: bool
+
+
+class PasswordReset(BaseModel):
+    """Admin sets a new password for a staff member (e.g. after they forgot it)."""
+    new_password: str = Field(min_length=8)
 
 
 class ChangePasswordRequest(BaseModel):

@@ -11,8 +11,14 @@ from backend.models.db_staff import Staff
 
 
 class BookingStatus(str, Enum):
-    ACTIVE = "active"
-    CANCELLED = "cancelled"
+    PENDING = "pending"        # requested by the client, waiting for an admin
+    CONFIRMED = "confirmed"    # accepted by an admin, on Google Calendar
+    REJECTED = "rejected"      # declined by an admin
+    CANCELLED = "cancelled"    # cancelled by the client
+
+
+# Bookings in these states hold their time slot.
+ACTIVE_STATUSES = (BookingStatus.PENDING, BookingStatus.CONFIRMED)
 
 
 def _new_manage_token() -> str:
@@ -41,9 +47,8 @@ class Booking():
     start_time: Mapped[datetime] = mapped_column(nullable=False)
     end_time: Mapped[datetime] = mapped_column(nullable=False)
 
-    # Cancelling keeps the row (for history and reports). Only an admin can delete a booking.
     status: Mapped[BookingStatus] = mapped_column(
-        default=BookingStatus.ACTIVE, nullable=False, init=False
+        default=BookingStatus.PENDING, nullable=False, init=False
     )
     cancelled_at: Mapped[datetime | None] = mapped_column(default=None, init=False)
     # Secret token in the client's SMS "manage booking" link. Whoever has it can
@@ -52,6 +57,12 @@ class Booking():
         String(32), unique=True, index=True, nullable=False,
         default_factory=_new_manage_token, init=False, repr=False,
     )
+
+    # Where the Google Calendar event for this booking lives (set once confirmed).
+    # The calendar id is stored too, so the event can still be deleted if the
+    # staff member's calendar is changed later.
+    google_calendar_id: Mapped[str | None] = mapped_column(default=None, init=False)
+    google_event_id: Mapped[str | None] = mapped_column(default=None, init=False)
 
     created_at: Mapped[datetime] = mapped_column(
         nullable=False, server_default=func.now(), init=False

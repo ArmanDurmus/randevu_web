@@ -5,7 +5,10 @@ from fastapi import APIRouter, HTTPException
 from backend.database import DBSession
 from backend.routers.dependencies import CurrentAdmin, CurrentStaff, SelfOrAdmin
 from backend.schemas.staff_schema import (
+    ActiveUpdate,
+    CalendarUpdate,
     ChangePasswordRequest,
+    PasswordReset,
     RoleUpdate,
     StaffCreate,
     StaffProfile,
@@ -14,9 +17,11 @@ from backend.schemas.staff_schema import (
 )
 from backend.services import staff_procedure_service, staff_service
 from backend.services.staff_procedure_service import NoEligibleStaff
+from backend import messages as msg
 from backend.services.staff_service import (
     CannotBeOldPassword,
     InvalidPasswordError,
+    StaffHasBookingsError,
     StaffNotFoundError,
     UsernameTakenError,
 )
@@ -84,9 +89,27 @@ async def create_staff(data: StaffCreate, _: CurrentAdmin, session: DBSession):
 async def change_role(staff_id: int, data: RoleUpdate, admin: CurrentAdmin, session: DBSession):
     if staff_id == admin.id:
         # Stops the last admin from accidentally locking everyone out.
-        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="You cannot change your own role")
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=msg.CANNOT_CHANGE_OWN_ROLE)
     try:
         return await staff_service.set_role(staff_id, data.role, session)
+    except StaffNotFoundError as e:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+
+
+@router.put("/{staff_id}/active", response_model=StaffProfile)
+async def set_active(staff_id: int, data: ActiveUpdate, admin: CurrentAdmin, session: DBSession):
+    if staff_id == admin.id:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=msg.CANNOT_DEACTIVATE_SELF)
+    try:
+        return await staff_service.set_active(staff_id, data.is_active, session)
+    except StaffNotFoundError as e:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+
+
+@router.put("/{staff_id}/calendar", response_model=StaffProfile)
+async def set_calendar(staff_id: int, data: CalendarUpdate, _: CurrentAdmin, session: DBSession):
+    try:
+        return await staff_service.set_calendar(staff_id, data.google_calendar_id, session)
     except StaffNotFoundError as e:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
 
@@ -94,9 +117,19 @@ async def change_role(staff_id: int, data: RoleUpdate, admin: CurrentAdmin, sess
 @router.delete("/{staff_id}", status_code=HTTPStatus.NO_CONTENT)
 async def delete_staff(staff_id: int, admin: CurrentAdmin, session: DBSession) -> None:
     if staff_id == admin.id:
-        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="You cannot delete yourself")
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=msg.CANNOT_DELETE_SELF)
     try:
         await staff_service.delete(staff_id, session)
+    except StaffNotFoundError as e:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+    except StaffHasBookingsError as e:
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail=str(e))
+
+
+@router.put("/{staff_id}/password", status_code=HTTPStatus.NO_CONTENT)
+async def reset_password(staff_id: int, data: PasswordReset, _: CurrentAdmin, session: DBSession) -> None:
+    try:
+        await staff_service.reset_password(staff_id, data.new_password, session)
     except StaffNotFoundError as e:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
 
