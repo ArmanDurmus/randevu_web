@@ -4,7 +4,6 @@ The backend authenticates as a Google service account. Each staff member's calen
 must be shared with the service account's email ("Make changes to events"), and with
 the staff member as view-only. The database stays the source of truth.
 
-Requires: pip install google-api-python-client google-auth
 """
 import asyncio
 from datetime import datetime
