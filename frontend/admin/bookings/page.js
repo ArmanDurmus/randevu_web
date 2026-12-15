@@ -146,6 +146,7 @@ export function mount(root, { bookingId = location.pathname.split("/").filter(Bo
     try {
       await fn();
       if (successMessage) showNotice(successMessage);
+      window.dispatchEvent(new Event("pending-changed")); // update the nav badge
     } catch (e) {
       showError(e.message);
       if (e.status === 409) await load();

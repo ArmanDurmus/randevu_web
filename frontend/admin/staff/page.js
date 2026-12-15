@@ -107,6 +107,8 @@ export const adminStaffPageTemplate = `
       <div class="booking-alert booking-alert--error" id="password-form-error" role="alert" hidden>
         <p id="password-form-error-message"></p>
       </div>
+      <!-- Hidden username lets password managers store the new password for the right account -->
+      <input type="text" id="reset-username" autocomplete="username" hidden>
       <label for="reset-password">Yeni parola <span class="field-hint">(en az 8 karakter)</span></label>
       <input type="password" id="reset-password" autocomplete="new-password" minlength="8" required>
       <div class="booking-actions">
@@ -164,10 +166,10 @@ export function mount(root, { me }) {
     return `
       <tr data-id="${s.id}" class="${s.is_active ? "" : "is-inactive"}">
         <td>${escapeHtml(s.first_name)} ${escapeHtml(s.last_name)}${self ? ' <span class="tag">Siz</span>' : ""}</td>
-        <td>${escapeHtml(s.title)}</td>
-        <td>${escapeHtml(s.username)}</td>
-        <td>${ROLE_LABELS[s.role] ?? s.role}</td>
-        <td>${s.google_calendar_id ? "Bağlı" : '<span class="text-muted">Bağlı değil</span>'}</td>
+        <td data-label="Unvan">${escapeHtml(s.title)}</td>
+        <td data-label="Kullanıcı adı">${escapeHtml(s.username)}</td>
+        <td data-label="Rol">${ROLE_LABELS[s.role] ?? s.role}</td>
+        <td data-label="Google Takvim">${s.google_calendar_id ? "Bağlı" : '<span class="text-muted">Bağlı değil</span>'}</td>
         <td><span class="status-badge" data-status="${s.is_active ? "active" : "inactive"}">${s.is_active ? "Aktif" : "Pasif"}</span></td>
         <td class="row-actions">
           <button type="button" class="btn btn--link" data-action="edit">Düzenle</button>
@@ -289,6 +291,7 @@ export function mount(root, { me }) {
     const s = staff.get(id);
     passwordId = id;
     $("password-dialog-name").textContent = `${s.first_name} ${s.last_name} (${s.username})`;
+    $("reset-username").value = s.username;
     $("reset-password").value = "";
     formError("password-form", null);
     $("password-dialog").showModal();

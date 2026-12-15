@@ -8,7 +8,8 @@
 //
 // The page's mount() receives { me } (the logged-in StaffProfile) in its params.
 // Pages can update the badge with:
-//   window.dispatchEvent(new CustomEvent("pending-count", { detail: 3 }))
+//   window.dispatchEvent(new CustomEvent("pending-count", { detail: 3 }))  // known count
+//   window.dispatchEvent(new Event("pending-changed"))                     // "please re-fetch"
 
 import { apiFetch, escapeHtml, logout } from "./api.js";
 
@@ -23,7 +24,7 @@ const NAV = [
 export const layoutTemplate = `
 <div class="app-shell" id="app-shell">
   <header class="app-header">
-    <a href="/" class="app-brand">Randevu Yönetimi</a>
+    <a href="/profile" class="app-brand" id="app-brand">Randevu Yönetimi</a>
     <nav class="app-nav" id="app-nav" aria-label="Ana menü">
       <!-- <a href="/admin/requests" class="nav-link" aria-current="page">Randevu Talepleri <span class="nav-badge">3</span></a> -->
     </nav>
@@ -58,9 +59,13 @@ function renderNav(me, active) {
  * options.active:    key of the current nav item ("requests" | "staff" | "profile")
  * options.adminOnly: show "no permission" instead of the page for non-admins
  * options.params:    extra params passed to the page's mount()
+ * options.pageReportsPendingCount: the page dispatches "pending-count" itself
+ *                    (requests page), so the layout doesn't need to poll
  * Returns a cleanup function.
  */
-export function mountWithLayout(root, mountPage, { active, adminOnly = false, params = {} } = {}) {
+export function mountWithLayout(
+  root, mountPage, { active, adminOnly = false, params = {}, pageReportsPendingCount = false } = {},
+) {
   root.innerHTML = layoutTemplate;
   const $ = (id) => root.querySelector(`#${id}`);
   let pageCleanup = null;
@@ -83,6 +88,7 @@ export function mountWithLayout(root, mountPage, { active, adminOnly = false, pa
   }
 
   const onPendingCount = (e) => setBadge(e.detail);
+  const onPendingChanged = () => refreshBadge();
 
   async function init() {
     let me;
@@ -99,6 +105,7 @@ export function mountWithLayout(root, mountPage, { active, adminOnly = false, pa
     }
 
     $("app-nav").innerHTML = renderNav(me, active);
+    $("app-brand").href = me.role === "admin" ? "/admin/requests" : "/profile";
     $("app-user-name").textContent = `${me.first_name} ${me.last_name}`;
 
     if (adminOnly && me.role !== "admin") {
@@ -109,8 +116,8 @@ export function mountWithLayout(root, mountPage, { active, adminOnly = false, pa
 
     if (me.role === "admin") {
       window.addEventListener("pending-count", onPendingCount);
-      // The requests page reports its own count, so no extra polling there.
-      if (active !== "requests") {
+      window.addEventListener("pending-changed", onPendingChanged);
+      if (!pageReportsPendingCount) {
         refreshBadge();
         timer = setInterval(refreshBadge, BADGE_REFRESH_MS);
       }
@@ -125,6 +132,7 @@ export function mountWithLayout(root, mountPage, { active, adminOnly = false, pa
   return () => {
     clearInterval(timer);
     window.removeEventListener("pending-count", onPendingCount);
+    window.removeEventListener("pending-changed", onPendingChanged);
     pageCleanup?.();
     root.innerHTML = "";
   };
