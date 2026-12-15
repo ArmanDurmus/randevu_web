@@ -28,13 +28,13 @@ from backend import messages as msg
 
 logger = logging.getLogger(__name__)
 
-BOOKING_DURATION = timedelta(minutes=30)
+BOOKING_DURATION = timedelta(minutes=15)
 MAX_ADVANCE_BOOKING = timedelta(days=14)
 # Offered start times: work_day_start, +15 min, +30 min, ... (last one must still
 # finish by work_day_end).
 SLOT_STEP = timedelta(minutes=15)
 
-# Türkiye is UTC+3 all year (no DST since 2016). Booking times are stored as naive
+# Turkey is UTC+3 all year (no DST since 2016). Booking times are stored as naive
 # clinic-local datetimes, so everything is normalised to this zone before comparing.
 CLINIC_TZ = timezone(timedelta(hours=3))
 
@@ -75,8 +75,13 @@ def _working_slots(day: date) -> list[datetime]:
     """Every start time offered on `day` within working hours, ignoring existing bookings."""
     if day.weekday() not in settings.work_days:
         return []
-    slot = datetime.combine(day, settings.work_day_start)
-    day_end = datetime.combine(day, settings.work_day_end)
+    
+    if day.weekday() == settings.work_day_saturday:
+        slot = datetime.combine(day, settings.work_day_weekend_start)
+        day_end = datetime.combine(day, settings.work_day_weekend_end)
+    else:
+        slot = datetime.combine(day, settings.work_day_start)
+        day_end = datetime.combine(day, settings.work_day_end)
     slots = []
     while slot + BOOKING_DURATION <= day_end:
         slots.append(slot)
@@ -144,6 +149,12 @@ async def _check_conflict(
         )
         .limit(1)
     )
+    staff = await session.get(Staff, staff_id)
+    if staff is None or not staff.is_active:
+        raise StaffNotFoundError(msg.STAFF_NOT_FOUND)
+    
+    if not calendar_service.check_space(staff.google_calendar_id, start_time, end_time):
+        raise calendar_service.CalendarSlotUnavailable("Time slot is already booked in Google Calendar.")
     if ignore_booking_id is not None:
         conflict_query = conflict_query.where(Booking.id != ignore_booking_id)
 
@@ -218,7 +229,7 @@ async def _add_to_calendar(booking: Booking, session: DBSession) -> None:
         # Google. The admin link opens the admin page, which shows the contact details.
         event_id = await calendar_service.create_event(
             calendar_id,
-            summary=f"{booking.first_name} {booking.last_name} - {booking.procedure.operation}",
+            summary=f"{booking.first_name} {booking.last_name} - {booking.procedure.operation} - {booking.staff.first_name} {booking.staff.last_name}",
             description=(
                 f"Islem: {booking.procedure.operation}\n"
                 f"Randevu detayi (yonetici): {_admin_link(booking)}\n"
@@ -227,12 +238,14 @@ async def _add_to_calendar(booking: Booking, session: DBSession) -> None:
             start=booking.start_time,
             end=booking.end_time,
         )
+    except calendar_service.CalendarSlotUnavailable:
+        raise
     except Exception:
         logger.exception("Failed to create calendar event for booking %s", booking.id)
-        return
+        raise
     booking.google_calendar_id = calendar_id
     booking.google_event_id = event_id
-    await session.commit()
+    await session.commit()  # commit the new event id so retry_calendar_sync doesn't try again
 
 
 async def _remove_from_calendar(calendar_id: str | None, event_id: str | None) -> None:
@@ -308,7 +321,6 @@ async def create_booking(data: BookingRequest, session: DBSession) -> PublicBook
     )
     booking.procedure = procedure
     booking.staff = staff
-
     session.add(booking)
     await session.commit()
 

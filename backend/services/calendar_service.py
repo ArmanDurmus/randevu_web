@@ -14,6 +14,9 @@ from backend.settings import settings
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
 TIMEZONE = "Europe/Istanbul"
 
+class CalendarSlotUnavailable(Exception):
+    """Raised when a booking slot is already taken in Google Calendar."""
+
 
 def is_enabled() -> bool:
     return settings.google_service_account_file is not None
@@ -47,6 +50,21 @@ def _delete_event_sync(calendar_id: str, event_id: str) -> None:
         if e.resp.status in (404, 410):  # already deleted, e.g. by hand in Google
             return
         raise
+
+def check_space(calendar_id: str, start: datetime, end: datetime) -> bool:
+    """Return True if the given time range is free in the given calendar."""
+    events = (
+        _client()
+        .events()
+        .list(
+            calendarId=calendar_id,
+            timeMin=start.isoformat(),
+            timeMax=end.isoformat(),
+            singleEvents=True,
+        )
+        .execute()
+    )
+    return len(events.get("items", [])) == 0
 
 
 async def create_event(
