@@ -6,7 +6,7 @@
     client reschedules a CONFIRMED booking      -->  back to PENDING (event removed until re-accepted)
 """
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -34,9 +34,9 @@ MAX_ADVANCE_BOOKING = timedelta(days=14)
 # finish by work_day_end).
 SLOT_STEP = timedelta(minutes=15)
 
-# Turkey is UTC+3 all year (no DST since 2016). Booking times are stored as naive
-# clinic-local datetimes, so everything is normalised to this zone before comparing.
-CLINIC_TZ = timezone(timedelta(hours=3))
+# Booking times are stored as naive clinic-local datetimes (UTC+3), so everything is
+# normalised to this zone before comparing.
+CLINIC_TZ = calendar_service.CLINIC_TZ
 
 
 class StaffNotFoundError(Exception):
@@ -149,17 +149,39 @@ async def _check_conflict(
         )
         .limit(1)
     )
-    staff = await session.get(Staff, staff_id)
-    if staff is None or not staff.is_active:
-        raise StaffNotFoundError(msg.STAFF_NOT_FOUND)
-    
-    if not calendar_service.check_space(staff.google_calendar_id, start_time, end_time):
-        raise calendar_service.CalendarSlotUnavailable("Time slot is already booked in Google Calendar.")
     if ignore_booking_id is not None:
         conflict_query = conflict_query.where(Booking.id != ignore_booking_id)
 
     if await session.scalar(conflict_query) is not None:
         raise BookingConflictError(msg.SLOT_TAKEN)
+
+
+async def _calendar_busy_periods(
+    staff: Staff, start: datetime, end: datetime
+) -> list[calendar_service.BusyPeriod]:
+    """Events added by hand to the staff member's Google Calendar (leave, breaks...).
+
+    Returns [] when calendar sync is off, the staff member has no calendar, or Google
+    can't be reached. Failing open keeps the booking page working during a Google
+    outage; the database check still prevents double bookings, and the admin reviews
+    every request anyway.
+    """
+    if not calendar_service.is_enabled() or not staff.google_calendar_id:
+        return []
+    try:
+        return await calendar_service.list_busy_periods(staff.google_calendar_id, start, end)
+    except Exception:
+        logger.exception("Could not read Google Calendar for staff %s", staff.id)
+        return []
+
+
+def _overlaps(start: datetime, end: datetime, periods) -> bool:
+    return any(p.start < end and p.end > start for p in periods)
+
+
+async def _check_calendar(staff: Staff, start_time: datetime, end_time: datetime) -> None:
+    if _overlaps(start_time, end_time, await _calendar_busy_periods(staff, start_time, end_time)):
+        raise calendar_service.CalendarSlotUnavailable(msg.CALENDAR_BUSY)
 
 
 def _with_relations(query):
@@ -237,12 +259,14 @@ async def _add_to_calendar(booking: Booking, session: DBSession) -> None:
             ),
             start=booking.start_time,
             end=booking.end_time,
+            booking_id=booking.id,
         )
-    except calendar_service.CalendarSlotUnavailable:
-        raise
     except Exception:
+        # Don't fail the request: the booking is already CONFIRMED in the DB and the
+        # client still needs their SMS. The admin page shows calendar_synced=false
+        # and a retry button.
         logger.exception("Failed to create calendar event for booking %s", booking.id)
-        raise
+        return
     booking.google_calendar_id = calendar_id
     booking.google_event_id = event_id
     await session.commit()  # commit the new event id so retry_calendar_sync doesn't try again
@@ -293,9 +317,15 @@ async def get_available_slots(staff_id: int, day: date, session: DBSession) -> l
         )
     )).all()
 
+    # One Google request per day, not per slot.
+    calendar_busy = await _calendar_busy_periods(
+        staff, candidates[0], candidates[-1] + BOOKING_DURATION
+    )
+
     return [
         s for s in candidates
         if not any(b_start < s + BOOKING_DURATION and b_end > s for b_start, b_end in booked)
+        and not _overlaps(s, s + BOOKING_DURATION, calendar_busy)
     ]
 
 
@@ -309,6 +339,7 @@ async def create_booking(data: BookingRequest, session: DBSession) -> PublicBook
 
     end_time = start_time + BOOKING_DURATION
     await _check_conflict(data.staff_id, start_time, end_time, session)
+    await _check_calendar(staff, start_time, end_time)
 
     booking = Booking(
         procedure_id=data.procedure_id,
@@ -350,6 +381,8 @@ async def update_by_token(token: str, data: ClientBookingUpdate, session: DBSess
     staff = await _get_staff_for_update(data.staff_id, session)
     end_time = start_time + BOOKING_DURATION
     await _check_conflict(staff.id, start_time, end_time, session, ignore_booking_id=booking.id)
+    # The booking's own event (if confirmed) is created by the app, so it's ignored here.
+    await _check_calendar(staff, start_time, end_time)
 
     booking.procedure = procedure
     booking.staff = staff
@@ -402,6 +435,8 @@ async def get_for_admin(booking_id: int, session: DBSession) -> AdminBookingView
 async def accept(booking_id: int, session: DBSession) -> AdminBookingView:
     booking = await _get_booking_for_update(session, Booking.id == booking_id)
     _require_status(booking, BookingStatus.PENDING)
+    # Someone may have blocked this time in Google after the request came in.
+    await _check_calendar(booking.staff, booking.start_time, booking.end_time)
 
     booking.status = BookingStatus.CONFIRMED
     await session.commit()

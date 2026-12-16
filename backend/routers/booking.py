@@ -14,6 +14,7 @@ from backend.schemas.booking_schema import (
     RejectRequest,
 )
 from backend.services import booking_service
+from backend.services.calendar_service import CalendarSlotUnavailable
 from backend.services.booking_service import (
     BookingConflictError,
     BookingNotFoundError,
@@ -30,6 +31,7 @@ router = APIRouter(prefix="/booking", tags=["Booking"])
 _SERVICE_ERRORS = (
     BookingNotFoundError, StaffNotFoundError, ProcedureNotFoundError,
     BookingWindowError, BookingConflictError, InvalidBookingStateError,
+    CalendarSlotUnavailable,
 )
 
 
@@ -40,7 +42,7 @@ def _to_http(e: Exception) -> HTTPException:
             status = HTTPStatus.NOT_FOUND
         case BookingWindowError():
             status = HTTPStatus.UNPROCESSABLE_ENTITY
-        case _:  # BookingConflictError, InvalidBookingStateError
+        case _:  # BookingConflictError, CalendarSlotUnavailable, InvalidBookingStateError
             status = HTTPStatus.CONFLICT
     return HTTPException(status_code=status, detail=str(e))
 

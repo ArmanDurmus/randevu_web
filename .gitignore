@@ -1,0 +1,17 @@
+# Secrets: never commit
+.env
+*.env
+backend/.env
+# Google service account keys (GOOGLE_SERVICE_ACCOUNT_FILE)
+*service-account*.json
+*-credentials.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
