@@ -10,6 +10,7 @@ API messages are shown on screen, so they use proper Turkish.
 BOOKING_NOT_FOUND = "Randevu bulunamadı."
 STAFF_NOT_FOUND = "Seçilen uzman bulunamadı."
 PROCEDURE_NOT_FOUND = "Seçilen işlem bulunamadı."
+PROCEDURE_ALREADY_ASSIGNED = "Bu işlem zaten bu personele atanmış: {procedure}"
 SLOT_TAKEN = "Bu saat dolu. Lütfen başka bir saat seçin."
 CALENDAR_BUSY = "Bu saat personelin takviminde dolu. Lütfen başka bir saat seçin."
 TIME_IN_PAST = "Geçmiş bir saat için randevu alınamaz."

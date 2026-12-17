@@ -7,6 +7,7 @@ from backend.models.db_staff import Role, Staff
 from backend.schemas.staff_schema import StaffCreate, StaffUpdate
 from backend.services.security_service import hash_password, verify_password
 from backend import messages as msg
+from sqlalchemy.orm import selectinload
 
 
 class StaffNotFoundError(Exception):
@@ -22,6 +23,12 @@ class InvalidPasswordError(Exception):
     pass
 
 class StaffHasBookingsError(Exception):
+    pass
+
+class ProcedureNotFoundError(Exception):
+    pass
+
+class ProcedureAlreadyAssignedError(Exception):
     pass
 
 
@@ -60,20 +67,36 @@ async def create(data: StaffCreate, session: DBSession) -> Staff:
     return staff
 
 async def assign_procedure(staff_id: int, procedure_ids: list[int], session: DBSession) -> Staff:
-    staff = await get_by_id(staff_id, session)
+    query = (
+        select(Staff)
+        .options(selectinload(Staff.procedures))
+        .where(Staff.id == staff_id)
+    )
+    staff = await session.scalar(query)
+
+    if staff is None:
+        raise StaffNotFoundError(msg.STAFF_NOT_FOUND)
     try:
-        for proc_id in procedure_ids:
-            procedure = await session.get(Procedure, proc_id)
-            if procedure is None:
-                raise ValueError(f"Procedure with ID {proc_id} not found.")
-            if procedure not in staff.procedures:
-                staff.procedures.append(procedure)
+        proc_query = (select(Procedure).where(Procedure.id.in_(procedure_ids)))
+        procedures = (await session.scalars(proc_query).all())
+        if len(procedures) != len(set(procedure_ids)):
+            raise ProcedureNotFoundError(msg.PROCEDURE_NOT_FOUND)
+
+        for procedure in procedures:
+            if procedure in staff.procedures:
+                raise ProcedureAlreadyAssignedError(
+                    msg.PROCEDURE_ALREADY_ASSIGNED.format(
+                        procedure=procedure.operation
+                    )
+                )
+
+        staff.procedures.extend(procedures)
         await session.commit()
         return staff
     except Exception:
         await session.rollback()
         raise
-    
+
 async def update(staff_id: int, data: StaffUpdate, session: DBSession) -> Staff:
     staff = await get_by_id(staff_id, session)
     for field, value in data.model_dump(exclude_unset=True, exclude_none=True).items():
