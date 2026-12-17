@@ -14,6 +14,7 @@ from backend.schemas.staff_schema import (
     StaffProfile,
     StaffUpdate,
     StaffView,
+    StaffProcedureAssignment,
 )
 from backend.services import staff_procedure_service, staff_service
 from backend.services.staff_procedure_service import NoEligibleStaff
@@ -95,6 +96,14 @@ async def change_role(staff_id: int, data: RoleUpdate, admin: CurrentAdmin, sess
     except StaffNotFoundError as e:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
 
+@router.put("/{staff_id}/assign-procedures", response_model=StaffProfile)
+async def assign_procedures(staff_id: int, data: StaffProcedureAssignment, _: CurrentAdmin, session: DBSession):
+    try:
+        return await staff_service.assign_procedure(staff_id, data.procedure_ids, session)
+    except StaffNotFoundError as e:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(e))
 
 @router.put("/{staff_id}/active", response_model=StaffProfile)
 async def set_active(staff_id: int, data: ActiveUpdate, admin: CurrentAdmin, session: DBSession):

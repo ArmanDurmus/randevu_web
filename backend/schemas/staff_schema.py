@@ -46,7 +46,12 @@ class StaffUpdate(BaseModel):
     last_name: str | None = None
     title: str | None = None
 
+class StaffProcedureAssignment(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
 
+    staff_id: int
+    procedure_ids: list[int]
+    
 class RoleUpdate(BaseModel):
     role: Role
 

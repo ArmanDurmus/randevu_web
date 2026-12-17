@@ -14,3 +14,7 @@ router = APIRouter(prefix="/procedures", tags=["Procedures"])
 @router.get("/", status_code=HTTPStatus.OK, response_model=list[ProcedureView])
 async def get_all_procedures(session: DBSession):
     return await procedure_service.get_all(session)
+
+@router.post("/", status_code=HTTPStatus.CREATED, response_model=ProcedureView)
+async def create_procedure(operation_name: str, session: DBSession):
+    return await procedure_service.create_procedure(operation_name, session)

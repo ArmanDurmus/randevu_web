@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from backend.database import DBSession
+from backend.models.db_procedure import Procedure
 from backend.models.db_staff import Role, Staff
 from backend.schemas.staff_schema import StaffCreate, StaffUpdate
 from backend.services.security_service import hash_password, verify_password
@@ -58,7 +59,21 @@ async def create(data: StaffCreate, session: DBSession) -> Staff:
     await session.refresh(staff)
     return staff
 
-
+async def assign_procedure(staff_id: int, procedure_ids: list[int], session: DBSession) -> Staff:
+    staff = await get_by_id(staff_id, session)
+    try:
+        for proc_id in procedure_ids:
+            procedure = await session.get(Procedure, proc_id)
+            if procedure is None:
+                raise ValueError(f"Procedure with ID {proc_id} not found.")
+            if procedure not in staff.procedures:
+                staff.procedures.append(procedure)
+        await session.commit()
+        return staff
+    except Exception:
+        await session.rollback()
+        raise
+    
 async def update(staff_id: int, data: StaffUpdate, session: DBSession) -> Staff:
     staff = await get_by_id(staff_id, session)
     for field, value in data.model_dump(exclude_unset=True, exclude_none=True).items():

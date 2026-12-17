@@ -6,3 +6,4 @@ class ProcedureView(BaseModel):
 
     id: int
     operation: str
+

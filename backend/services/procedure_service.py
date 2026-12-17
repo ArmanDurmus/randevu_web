@@ -9,3 +9,10 @@ async def get_all(session: DBSession):
     )
 
     return processes.all()
+
+async def create_procedure(operation_name: str, session: DBSession):
+    procedure = Procedure(operation = operation_name)
+    session.add(procedure)
+    await session.commit()
+    await session.refresh(procedure)
+    return procedure
