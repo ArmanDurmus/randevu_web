@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from backend.database import DBSession
 from backend.schemas.procedure_schema import ProcedureView
 from backend.services import procedure_service
+from backend.routers.dependencies import CurrentAdmin
 
 router = APIRouter(prefix="/procedures", tags=["Procedures"])
 
@@ -16,5 +17,5 @@ async def get_all_procedures(session: DBSession):
     return await procedure_service.get_all(session)
 
 @router.post("/", status_code=HTTPStatus.CREATED, response_model=ProcedureView)
-async def create_procedure(operation_name: str, session: DBSession):
+async def create_procedure(operation_name: str, _: CurrentAdmin, session: DBSession):
     return await procedure_service.create_procedure(operation_name, session)
