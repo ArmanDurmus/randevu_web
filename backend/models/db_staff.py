@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.models.base import table_registry
+from backend.models.base import Base
 
 if TYPE_CHECKING:
     from backend.models.db_procedure import Procedure
@@ -15,8 +15,7 @@ class Role(str, Enum):
     ADMIN = "admin"
 
 
-@table_registry.mapped_as_dataclass
-class Staff():
+class Staff(Base):
     __tablename__ = "staff"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True, init=False)

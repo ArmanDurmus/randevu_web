@@ -5,7 +5,7 @@ from enum import Enum
 from sqlalchemy import ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.models.base import table_registry
+from backend.models.base import Base
 from backend.models.db_procedure import Procedure
 from backend.models.db_staff import Staff
 
@@ -27,8 +27,8 @@ def _new_manage_token() -> str:
     return secrets.token_urlsafe(16)
 
 
-@table_registry.mapped_as_dataclass
-class Booking():
+
+class Booking(Base):
     __tablename__ = "bookings"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True, init=False)

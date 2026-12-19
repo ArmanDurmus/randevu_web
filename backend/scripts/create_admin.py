@@ -8,7 +8,7 @@ import getpass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.database import engine, init_db
+from backend.database import engine
 from backend.models.db_staff import Role
 from backend.schemas.staff_schema import StaffCreate
 from backend.services import staff_service
@@ -28,7 +28,6 @@ async def main() -> None:
         last_name=last_name, title=title, role=Role.ADMIN,
     )
 
-    await init_db()
     async with AsyncSession(engine) as session:
         staff = await staff_service.create(data, session)
     await engine.dispose()

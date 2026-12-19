@@ -1,11 +1,9 @@
 from sqlalchemy import ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models.base import table_registry
+from backend.models.base import Base
 
-
-@table_registry.mapped_as_dataclass
-class StaffProcedure():
+class StaffProcedure(Base):
     # Must match the `secondary="staff_procedures"` used by Staff.procedures / Procedure.staff.
     __tablename__ = "staff_procedures"
 

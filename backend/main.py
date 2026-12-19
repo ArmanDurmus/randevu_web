@@ -1,16 +1,11 @@
-from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.database import init_db
 from backend.routers import auth, booking, procedures, staff
 from backend.settings import settings
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    await init_db()
-    yield
-
-app = FastAPI(lifespan=lifespan)
+# Tables are created and changed by Alembic migrations (alembic upgrade head),
+# not at startup.
+app = FastAPI()
 
 # The frontend is served from a different origin, so the browser needs CORS permission
 # to call the API (and to send the Authorization header on admin requests).
